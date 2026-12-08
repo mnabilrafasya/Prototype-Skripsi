@@ -43,6 +43,9 @@ def test_target_layer_dan_hook_tunggal_tidak_berulang(
         hitung_gradcam_citra(gcam, m, tensor)
         assert len(mdl.features[-1]._forward_hooks) == 1
         assert len(mdl.features[-1]._backward_hooks) == 1
+        assert gcam.gradients is None
+        assert gcam.activations is None
+        assert all(p.grad is None for p in mdl.parameters())
         # Mendaftarkan instance kedua pada model yang sama harus ditolak
         with pytest.raises(RuntimeError, match="sudah terdaftar"):
             GradCAM(mdl)

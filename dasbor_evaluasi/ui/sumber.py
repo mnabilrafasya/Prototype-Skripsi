@@ -3,18 +3,21 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import NoReturn
+from typing import TYPE_CHECKING, NoReturn
 
 import streamlit as st
-# pyrefly: ignore[missing-import]
-from torch import nn
 
 from core.artifacts import Artefak, ArtefakGagal, muat_artefak
-from core.data import DataUji, DataUjiError, buat_transform, muat_data_uji
-from core.gradcam import GradCAM
-from core.hasil import BERKAS_HASIL_BATCH, HasilBatch, HasilBatchError, muat_csv
-from core.model import ModelError, muat_model
+from core.hasil import BERKAS_HASIL_BATCH
 from ui import tema
+
+if TYPE_CHECKING:
+    # pyrefly: ignore[missing-import]
+    from torch import nn
+
+    from core.data import DataUji
+    from core.gradcam import GradCAM, HasilGradCAM
+    from core.hasil import HasilBatch
 
 AKAR = Path(__file__).resolve().parents[1]
 DIR_ARTEFAK = AKAR / "artefak"
@@ -39,11 +42,16 @@ def _artefak_tercache() -> Artefak:
 
 @st.cache_resource(show_spinner="Memeriksa data uji")
 def _data_uji_tercache() -> DataUji:
+    from core.data import muat_data_uji
+
     return muat_data_uji(DIR_DATA_UJI, _artefak_tercache().manifest)
 
 
 @st.cache_resource(show_spinner="Memuat model dan Grad-CAM")
 def _model_dan_gradcam_tercache(metode: str) -> tuple[nn.Module, GradCAM]:
+    from core.gradcam import GradCAM
+    from core.model import muat_model
+
     artefak = _artefak_tercache()
     konfig = artefak.meta.best_configs[metode]
     model = muat_model(
@@ -62,6 +70,8 @@ def artefak() -> Artefak:
 
 def data_uji() -> DataUji:
     """Data uji bawaan tervalidasi; galat menyebut jumlah citra yang ditemukan."""
+    from core.data import DataUjiError
+
     artefak()
     try:
         return _data_uji_tercache()
@@ -71,6 +81,8 @@ def data_uji() -> DataUji:
 
 def ambil_model(metode: str) -> nn.Module:
     """Model dari cache (st.cache_resource); dimuat sekali per metode."""
+    from core.model import ModelError
+
     try:
         return _model_dan_gradcam_tercache(metode)[0]
     except ModelError as e:
@@ -79,20 +91,43 @@ def ambil_model(metode: str) -> nn.Module:
 
 def ambil_gradcam(metode: str) -> GradCAM:
     """Instance tunggal GradCAM dari cache (st.cache_resource) untuk metode terkait."""
+    from core.model import ModelError
+
     try:
         return _model_dan_gradcam_tercache(metode)[1]
     except ModelError as e:
         berhenti_dengan_galat(str(e))
 
 
+@st.cache_data(max_entries=12, show_spinner="Menghitung Grad-CAM ketiga model")
+def hitung_gradcam_tiga_model(indeks_manifest: int) -> dict[str, HasilGradCAM]:
+    """Hitung Grad-CAM ketiga model untuk satu citra pada indeks manifest (tercache)."""
+    from core.data import baca_citra
+    from core.gradcam import ALPHA_OVERLAY, hitung_gradcam_citra
+    from core.konstanta import METODE
+
+    du = data_uji()
+    tf = transform()
+    jalur = du.jalur([indeks_manifest])[0]
+    tensor = tf(baca_citra(jalur, du.path[indeks_manifest]))
+    return {
+        m: hitung_gradcam_citra(ambil_gradcam(m), m, tensor, alpha=ALPHA_OVERLAY)
+        for m in METODE
+    }
+
+
 def transform():
     """Praproses inferensi dari meta.json."""
+    from core.data import buat_transform
+
     meta = artefak().meta
     return buat_transform(meta.img_size, meta.imagenet_mean, meta.imagenet_std)
 
 
 def muat_hasil_penuh_tersimpan() -> HasilBatch | None:
     """Muat artefak/hasil_batch_penuh.csv (hasil run penuh aplikasi) ke session_state."""
+    from core.hasil import HasilBatchError, muat_csv
+
     try:
         hasil = muat_csv(BERKAS_HASIL_TERSIMPAN, data_uji())
     except HasilBatchError as e:

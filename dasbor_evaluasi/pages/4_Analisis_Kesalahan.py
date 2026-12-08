@@ -2,19 +2,22 @@
 
 from __future__ import annotations
 
-import cv2
+from collections.abc import Callable, Sequence
+from typing import TYPE_CHECKING
+
 import numpy as np
 import pandas as pd
 import streamlit as st
 
-from core.data import baca_citra, indeks_contoh_laporan
-from core.ekspor import gradcam_delapan_contoh_png, gradcam_tiga_model_png
+from core.data import indeks_contoh_laporan
 from core.formatting import format_angka, format_metrik
-from core.gradcam import ALPHA_OVERLAY, HasilGradCAM, hitung_gradcam_citra
 from core.hasil import STATUS_SALAH, tabel_prediksi
 from core.konstanta import KELAS, METODE, NAMA_METODE, SEED_SAMPEL
 from ui import sumber, tema
 from ui.tampilan import penanda_metode, tampilkan_tabel
+
+if TYPE_CHECKING:
+    from core.gradcam import HasilGradCAM
 
 KUNCI_CONTOH_LAPORAN = "delapan_contoh_laporan_dimuat"
 SEMUA_MODEL_SALAH = "minimal_satu"
@@ -22,22 +25,39 @@ KETIGA_MODEL_SALAH = "ketiga_model"
 SEMUA_PASANGAN = "Semua pasangan salah"
 
 
-def _hitung_tiga_model(indeks_manifest: int) -> dict[str, HasilGradCAM]:
-    """Hitung Grad-CAM ketiga model untuk satu citra pada indeks manifest."""
-    du = sumber.data_uji()
-    tf = sumber.transform()
-    jalur = du.jalur([indeks_manifest])[0]
-    tensor = tf(baca_citra(jalur, du.path[indeks_manifest]))
-    return {
-        m: hitung_gradcam_citra(sumber.ambil_gradcam(m), m, tensor, alpha=ALPHA_OVERLAY)
-        for m in METODE
-    }
-
-
 def _jet_rgb(cam_resized: np.ndarray) -> np.ndarray:
     """Ubah peta panas 2D [0, 1] menjadi citra RGB [0, 1] dengan colormap JET OpenCV."""
+    import cv2
+
     bgr = cv2.applyColorMap(np.uint8(255 * cam_resized), cv2.COLORMAP_JET)
     return cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB) / 255.0
+
+
+def _pembuat_gradcam_tiga_png(
+    berkas: str, label_asli: int, hasil_per_metode: dict[str, HasilGradCAM]
+) -> Callable[[], bytes]:
+    def _buat() -> bytes:
+        from core.ekspor import gradcam_tiga_model_png
+
+        return gradcam_tiga_model_png(
+            berkas=berkas,
+            label_asli=label_asli,
+            hasil_per_metode=hasil_per_metode,
+            ukuran_font=10,
+        )
+
+    return _buat
+
+
+def _pembuat_gradcam_delapan_png(
+    daftar_contoh: Sequence[tuple[int, str, int, dict[str, HasilGradCAM]]],
+) -> Callable[[], bytes]:
+    def _buat() -> bytes:
+        from core.ekspor import gradcam_delapan_contoh_png
+
+        return gradcam_delapan_contoh_png(daftar_contoh, ukuran_font=9)
+
+    return _buat
 
 
 def _ringkas_sel(prediksi: str, probabilitas: float, status: str) -> str:
@@ -78,16 +98,10 @@ def _tampilkan_gradcam_berdampingan(
                 with sub2:
                     st.image(_jet_rgb(h.cam_resized), caption="Peta panas", width="stretch")
 
-    png_bytes = gradcam_tiga_model_png(
-        berkas=berkas,
-        label_asli=label_asli,
-        hasil_per_metode=hasil_cam,
-        ukuran_font=10,
-    )
     nama_aman = berkas.replace("/", "_")
     st.download_button(
         "Unduh PNG Grad-CAM ketiga model (citra terpilih)",
-        png_bytes,
+        _pembuat_gradcam_tiga_png(berkas, label_asli, hasil_cam),
         file_name=f"gradcam_{nama_aman}.png",
         mime="image/png",
         key=kunci_unduh,
@@ -217,7 +231,7 @@ with tab_salah:
             idx_manifest_salah = int(baris_terpilih["indeks_manifest"])
             berkas_salah = str(baris_terpilih["berkas"])
             label_salah = int(data_uji.label[idx_manifest_salah])
-            hasil_cam_salah = _hitung_tiga_model(idx_manifest_salah)
+            hasil_cam_salah = sumber.hitung_gradcam_tiga_model(idx_manifest_salah)
             _tampilkan_gradcam_berdampingan(
                 idx_manifest_salah,
                 berkas_salah,
@@ -243,7 +257,7 @@ with tab_contoh:
             idx_int = int(idx_m)
             berkas = data_uji.path[idx_int]
             lbl = int(data_uji.label[idx_int])
-            cam_m = _hitung_tiga_model(idx_int)
+            cam_m = sumber.hitung_gradcam_tiga_model(idx_int)
             daftar_8.append((idx_int, berkas, lbl, cam_m))
             b: dict[str, str] = {
                 "Urutan": format_angka(urut),
@@ -260,10 +274,9 @@ with tab_contoh:
             baris_8.append(b)
 
         tampilkan_tabel(pd.DataFrame(baris_8))
-        png_8 = gradcam_delapan_contoh_png(daftar_8, ukuran_font=9)
         st.download_button(
             "Unduh PNG Grad-CAM 8 contoh laporan",
-            png_8,
+            _pembuat_gradcam_delapan_png(daftar_8),
             file_name=f"gradcam_8_contoh_laporan_seed_{SEED_SAMPEL}.png",
             mime="image/png",
             key="unduh_png_8_contoh",

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import ast
+import subprocess
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -150,3 +152,44 @@ def test_hasil_batch_penuh_tersimpan_valid_di_halaman_evaluasi() -> None:
         d.value for d in at_eval.dataframe if "Prediksi berbeda dari manifest" in d.value.columns
     )
     assert df_verif["Status"].tolist() == ["SESUAI", "SESUAI", "SESUAI"]
+
+
+def test_halaman_ringan_tidak_memuat_torch_cv2_atau_matplotlib() -> None:
+    skrip = """
+import sys
+from streamlit.testing.v1 import AppTest
+from ui import sumber
+
+at1 = AppTest.from_file("pages/1_Ringkasan.py", default_timeout=30).run()
+assert not at1.exception
+terlarang_1 = {"torch", "torchvision", "cv2", "matplotlib", "sklearn"} & set(sys.modules)
+assert not terlarang_1, f"Halaman 1 memuat: {sorted(terlarang_1)}"
+
+at2 = AppTest.from_file("pages/2_Prediksi_Batch.py", default_timeout=30).run()
+assert not at2.exception
+at2.button(key="muat_hasil_tersimpan").click().run()
+assert not at2.exception
+hasil_penuh = at2.session_state[sumber.KUNCI_HASIL]
+terlarang_2 = {"torch", "torchvision", "cv2", "matplotlib", "sklearn"} & set(sys.modules)
+assert not terlarang_2, f"Halaman 2 memuat: {sorted(terlarang_2)}"
+
+at3 = AppTest.from_file("pages/3_Evaluasi.py", default_timeout=30)
+at3.session_state[sumber.KUNCI_HASIL] = hasil_penuh
+at3.run()
+assert not at3.exception
+terlarang_3 = {"torch", "torchvision", "cv2", "matplotlib"} & set(sys.modules)
+assert not terlarang_3, f"Halaman 3 memuat: {sorted(terlarang_3)}"
+
+at5 = AppTest.from_file("pages/5_Riwayat_dan_MultiSeed.py", default_timeout=30).run()
+assert not at5.exception
+terlarang_5 = {"torch", "torchvision", "cv2", "matplotlib"} & set(sys.modules)
+assert not terlarang_5, f"Halaman 5 memuat: {sorted(terlarang_5)}"
+"""
+    hasil = subprocess.run(
+        [sys.executable, "-c", skrip],
+        cwd=str(AKAR),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert hasil.returncode == 0, f"{hasil.stdout}\n{hasil.stderr}"

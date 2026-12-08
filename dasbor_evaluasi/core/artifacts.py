@@ -25,8 +25,10 @@ from core.konstanta import (
     KELAS,
     MEAN_IMAGENET,
     METODE,
+    METODE_SEED_TAMBAHAN,
     NAMA_METODE,
     PASANGAN,
+    SEED_PENCARIAN_TAMBAHAN,
     STD_IMAGENET,
     UKURAN_CITRA,
 )
@@ -43,6 +45,11 @@ BERKAS_MULTI_SEED = "multi_seed_hasil.csv"
 BERKAS_WILCOXON = "wilcoxon.csv"
 BERKAS_BOBOT: dict[str, str] = {m: f"bobot/{m}.pth" for m in METODE}
 BERKAS_TRIAL: dict[str, str] = {m: f"trial_{m}.csv" for m in METODE}
+BERKAS_TRIAL_OPSIONAL: dict[tuple[str, int], str] = {
+    (m, s): f"trial_{m}_seed{s}.csv"
+    for m in METODE_SEED_TAMBAHAN
+    for s in SEED_PENCARIAN_TAMBAHAN
+}
 
 # Seluruh berkas dalam kontrak: 3 bobot + meta + 3 trial + 6 berkas lain = 13.
 BERKAS_WAJIB: tuple[str, ...] = (
@@ -171,6 +178,7 @@ class Artefak:
     mcnemar: pd.DataFrame
     multi_seed: pd.DataFrame
     wilcoxon: pd.DataFrame
+    trial_tambahan: dict[tuple[str, int], pd.DataFrame]
 
 
 # ---------------------------------------------------------------- pembantu
@@ -419,16 +427,10 @@ def muat_bobot(root: Path, metode: str) -> Path:
     return jalur
 
 
-def muat_trial(
-    root: Path, metode: str, kunci_konfig: Sequence[str] | None = None
+def _muat_berkas_trial(
+    root: Path, nama: str, kunci_konfig: Sequence[str] | None = None
 ) -> pd.DataFrame:
-    """Muat trial_<metode>.csv.
-
-    Bila ``kunci_konfig`` diberikan (dari meta.json), kolom konfigurasi harus
-    persis ``config.<kunci>`` untuk tiap kunci; bila tidak, awalan ``config.``
-    cukup.
-    """
-    nama = BERKAS_TRIAL[metode]
+    """Muat dan validasi satu berkas trial CSV (skema sama dengan trial_<metode>.csv)."""
     df = _baca_csv(root, nama)
     if kunci_konfig is None:
         _periksa_kolom(nama, df, KOLOM_TRIAL_TETAP, AWALAN_KONFIG)
@@ -454,6 +456,31 @@ def muat_trial(
             nama, "tidak sama dengan nilai maksimum kumulatif val_f1", kolom="best_so_far"
         )
     return df
+
+
+def muat_trial(
+    root: Path, metode: str, kunci_konfig: Sequence[str] | None = None
+) -> pd.DataFrame:
+    """Muat trial_<metode>.csv.
+
+    Bila ``kunci_konfig`` diberikan (dari meta.json), kolom konfigurasi harus
+    persis ``config.<kunci>`` untuk tiap kunci; bila tidak, awalan ``config.``
+    cukup.
+    """
+    return _muat_berkas_trial(root, BERKAS_TRIAL[metode], kunci_konfig)
+
+
+def muat_trial_opsional(
+    root: Path,
+    metode: str,
+    seed: int,
+    kunci_konfig: Sequence[str] | None = None,
+) -> pd.DataFrame | None:
+    """Muat berkas opsional trial_<metode>_seed<seed>.csv; None bila berkas tidak ada."""
+    nama = BERKAS_TRIAL_OPSIONAL[(metode, seed)]
+    if not (root / nama).is_file():
+        return None
+    return _muat_berkas_trial(root, nama, kunci_konfig)
 
 
 def muat_waktu(root: Path) -> pd.DataFrame:
@@ -734,6 +761,13 @@ def muat_artefak(root: str | Path) -> Artefak:
     multi_seed = coba(muat_multi_seed, akar, meta.seeds_used if meta is not None else None)
     wilcoxon = coba(muat_wilcoxon, akar)
 
+    trial_tambahan: dict[tuple[str, int], pd.DataFrame] = {}
+    for metode, seed in BERKAS_TRIAL_OPSIONAL:
+        kunci_konfig = list(meta.best_configs[metode]) if meta is not None else None
+        df_ops = coba(muat_trial_opsional, akar, metode, seed, kunci_konfig)
+        if df_ops is not None:
+            trial_tambahan[(metode, seed)] = df_ops
+
     galat.extend(
         _periksa_silang(
             meta,
@@ -756,4 +790,5 @@ def muat_artefak(root: str | Path) -> Artefak:
         mcnemar=mcnemar,
         multi_seed=multi_seed,
         wilcoxon=wilcoxon,
+        trial_tambahan=trial_tambahan,
     )

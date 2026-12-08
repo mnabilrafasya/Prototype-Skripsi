@@ -45,6 +45,15 @@ SITASI_DATASET: Final[str] = (
 # Jumlah trial awal acak Optuna (N_STARTUP_TRIALS di notebook sel 11; default TPESampler).
 N_STARTUP_OPTUNA: Final[int] = 10
 
+# Ambang analisis efisiensi pencarian pada val F1 macro (Notebook analisis efisiensi).
+AMBANG_F1_BAGUS: Final[float] = 0.95
+AMBANG_F1_BURUK: Final[float] = 0.85
+BATAS_BAWAH_Y_EFISIENSI: Final[float] = 0.7
+
+# Metode dan seed pengulangan pencarian tambahan (berkas opsional di artefak/).
+METODE_SEED_TAMBAHAN: Final[tuple[str, ...]] = ("random_search", "optuna_tpe")
+SEED_PENCARIAN_TAMBAHAN: Final[tuple[int, ...]] = (7, 99)
+
 # Kriteria penerimaan FR-01: total parameter tiap model (EfficientNetB0 + head baru).
 JUMLAH_PARAMETER_MODEL: Final[int] = 4_336_512
 
@@ -55,6 +64,7 @@ MAKS_PREDIKSI_BERBEDA: Final[int] = 8
 # Seed tetap pemilihan sampel (FR-03, FR-10).
 SEED_SAMPEL: Final[int] = 42
 JUMLAH_CONTOH_LAPORAN: Final[int] = 8
+UKURAN_BATCH_DIIZINKAN: Final[tuple[int, ...]] = (8, 16, 32)
 
 # Tampilan (bagian TAMPILAN spesifikasi): satu warna aksen dan warna tetap tiap metode.
 WARNA_AKSEN: Final[str] = "#1F3A5F"

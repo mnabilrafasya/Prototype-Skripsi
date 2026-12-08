@@ -14,13 +14,15 @@ from dataclasses import dataclass
 from datetime import datetime
 from importlib import metadata as importlib_metadata
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 import pandas as pd
-import torch
 
-from core.data import DataUji
 from core.konstanta import JUMLAH_DATA_UJI, KELAS, METODE
+
+if TYPE_CHECKING:
+    from core.data import DataUji
 
 BERKAS_HASIL_BATCH = "hasil_batch_penuh.csv"
 KOLOM_TETAP: tuple[str, ...] = ("berkas", "label_asli")
@@ -86,6 +88,8 @@ class HasilBatch:
 
 def kumpulkan_info(ukuran_batch: int, deskripsi_sampel: str) -> dict[str, str]:
     """Metadata run: tanggal, perangkat, versi python/torch/streamlit, pengaturan."""
+    import torch
+
     try:
         versi_streamlit = importlib_metadata.version("streamlit")
     except importlib_metadata.PackageNotFoundError:

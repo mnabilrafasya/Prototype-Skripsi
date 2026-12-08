@@ -2,18 +2,44 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from typing import TYPE_CHECKING
+
 import numpy as np
 import pandas as pd
 import streamlit as st
 
-from core.batch import jalankan_batch
 from core.data import MODE_ACAK, MODE_SEIMBANG, MODE_SEMUA, pilih_indeks
 from core.formatting import format_angka, format_durasi, format_metrik
 from core.hasil import STATUS_SALAH, ke_csv, tabel_prediksi
-from core.inference import UKURAN_BATCH_DIIZINKAN
-from core.konstanta import JUMLAH_DATA_UJI, KELAS, METODE, NAMA_METODE, SEED_SAMPEL
+from core.konstanta import (
+    JUMLAH_DATA_UJI,
+    KELAS,
+    METODE,
+    NAMA_METODE,
+    SEED_SAMPEL,
+    UKURAN_BATCH_DIIZINKAN,
+)
 from ui import sumber, tema
 from ui.tampilan import tampilkan_tabel
+
+if TYPE_CHECKING:
+    from core.data import DataUji
+    from core.hasil import HasilBatch
+
+
+def _pembuat_csv_tabel(df: pd.DataFrame) -> Callable[[], str]:
+    def _buat() -> str:
+        return df.to_csv(index=False, float_format="%.9g", lineterminator="\n")
+
+    return _buat
+
+
+def _pembuat_csv_lengkap(du: DataUji, h: HasilBatch) -> Callable[[], str]:
+    def _buat() -> str:
+        return ke_csv(du, h)
+
+    return _buat
 
 KUNCI_PROSES = "proses_batch_berjalan"
 PILIHAN_SAMPEL = {
@@ -92,6 +118,8 @@ if muat_tersimpan:
 
 # ------------------------------------------------------------------ eksekusi
 if jalankan:
+    from core.batch import jalankan_batch
+
     st.session_state[KUNCI_PROSES] = True
     wadah = st.empty()
     with wadah.container():
@@ -215,7 +243,7 @@ d1, d2 = st.columns(2)
 with d1:
     st.download_button(
         "Unduh CSV tabel yang ditampilkan",
-        terfilter.to_csv(index=False, float_format="%.9g", lineterminator="\n"),
+        _pembuat_csv_tabel(terfilter),
         file_name="prediksi_batch_tabel.csv",
         mime="text/csv",
         on_click="ignore",
@@ -223,7 +251,7 @@ with d1:
 with d2:
     st.download_button(
         "Unduh hasil batch lengkap (CSV dengan metadata)",
-        ke_csv(data_uji, hasil),
+        _pembuat_csv_lengkap(data_uji, hasil),
         file_name="hasil_batch_penuh.csv" if hasil.penuh and hasil.semua_model else "hasil_batch.csv",
         mime="text/csv",
         on_click="ignore",

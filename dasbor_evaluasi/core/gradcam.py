@@ -76,7 +76,7 @@ class GradCAM:
         if not input_tensor.requires_grad:
             input_tensor = input_tensor.clone().detach().requires_grad_(True)
 
-        self.model.zero_grad()
+        self.model.zero_grad(set_to_none=True)
         with torch.enable_grad():
             output = self.model(input_tensor)
             proba = torch.softmax(output.detach(), dim=1)[0].cpu().numpy()
@@ -107,6 +107,10 @@ class GradCAM:
 
         if cam_np.max() > 0:
             cam_np = cam_np / cam_np.max()
+
+        self.model.zero_grad(set_to_none=True)
+        self.gradients = None
+        self.activations = None
 
         return cam_np, int(target_class)
 

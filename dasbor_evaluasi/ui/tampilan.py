@@ -3,16 +3,17 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from typing import TYPE_CHECKING
 
 import numpy as np
 import pandas as pd
-import plotly.graph_objects as go
-from plotly.subplots import make_subplots
 import streamlit as st
 
 from core.formatting import format_angka, format_metrik
-from core.hasil import HasilBatch
 from core.konstanta import (
+    AMBANG_F1_BAGUS,
+    AMBANG_F1_BURUK,
+    BATAS_BAWAH_Y_EFISIENSI,
     KELAS,
     METODE,
     N_STARTUP_OPTUNA,
@@ -20,7 +21,13 @@ from core.konstanta import (
     WARNA_AKSEN,
     WARNA_METODE,
 )
-from core.metrics import MetrikModel
+
+if TYPE_CHECKING:
+    # pyrefly: ignore[missing-import]
+    import plotly.graph_objects as go
+
+    from core.hasil import HasilBatch
+    from core.metrics import MetrikModel
 
 
 def subjudul(hasil: HasilBatch) -> str:
@@ -41,6 +48,8 @@ def tampilkan_tabel(df: pd.DataFrame, tinggi: int | None = None) -> None:
 
 def peta_panas(matriks: np.ndarray, metode: str, hasil: HasilBatch) -> go.Figure:
     """Peta panas confusion matrix (angka di sel); skala satu warna aksen."""
+    import plotly.graph_objects as go
+
     ukuran = 13
     teks = [[format_angka(int(v)) for v in baris] for baris in matriks]
     fig = go.Figure(
@@ -76,6 +85,8 @@ def grafik_perbandingan_metrik(
     metrik: dict[str, MetrikModel], hasil: HasilBatch
 ) -> go.Figure:
     """Grafik batang perbandingan akurasi, F1-score macro, dan F1-score per kelas."""
+    import plotly.graph_objects as go
+
     ukuran = 12
     kategori = ["Akurasi", "F1-score macro", *(f"F1 {k}" for k in KELAS)]
     fig = go.Figure()
@@ -121,6 +132,8 @@ def grafik_perbandingan_metrik(
 
 def grafik_konvergensi(trial: dict[str, pd.DataFrame]) -> go.Figure:
     """Kurva konvergensi (best_so_far) ketiga metode dalam satu grafik (FR-11)."""
+    import plotly.graph_objects as go
+
     ukuran = 12
     n_trial = len(next(iter(trial.values())))
     simbol = {"grid_search": "circle", "random_search": "square", "optuna_tpe": "triangle-up"}
@@ -167,6 +180,9 @@ def grafik_sebaran_trial(
     trial: dict[str, pd.DataFrame], n_startup_optuna: int = N_STARTUP_OPTUNA
 ) -> go.Figure:
     """Sebaran F1-score validasi per trial dan best_so_far untuk ketiga metode (FR-11)."""
+    import plotly.graph_objects as go
+    from plotly.subplots import make_subplots
+
     ukuran = 12
     n_trial = len(next(iter(trial.values())))
     fig = make_subplots(
@@ -244,6 +260,8 @@ def grafik_sebaran_trial(
 
 def grafik_multi_seed(multi_seed: pd.DataFrame, seeds: Sequence[int]) -> go.Figure:
     """F1-score macro per seed per metode dari multi_seed_hasil.csv (FR-12)."""
+    import plotly.graph_objects as go
+
     ukuran = 12
     label_seed = [str(s) for s in seeds]
     fig = go.Figure()
@@ -295,5 +313,77 @@ def grafik_multi_seed(multi_seed: pd.DataFrame, seeds: Sequence[int]) -> go.Figu
         height=460,
     )
     return fig
+
+
+def grafik_distribusi_efisiensi(trial: dict[str, pd.DataFrame]) -> go.Figure:
+    """Sebaran val F1 seluruh trial per metode (boxplot + seluruh titik trial, sumbu y mulai 0,7)."""
+    import plotly.graph_objects as go
+
+    ukuran = 12
+    n_per_metode = [len(trial[m]) for m in METODE]
+    total_trial = sum(n_per_metode)
+    if len(set(n_per_metode)) == 1:
+        teks_n = f"N = {format_angka(n_per_metode[0])} trial per metode (total {format_angka(total_trial)} trial)"
+    else:
+        teks_n = f"Total N = {format_angka(total_trial)} trial"
+
+    fig = go.Figure()
+    for m in METODE:
+        df = trial[m]
+        teks_f1 = [format_metrik(float(v)) for v in df["val_f1"]]
+        custom = list(zip(df["trial"].astype(int), teks_f1))
+        fig.add_trace(
+            go.Box(
+                name=NAMA_METODE[m],
+                y=df["val_f1"],
+                boxpoints="all",
+                jitter=0.35,
+                pointpos=0.0,
+                marker=dict(color=WARNA_METODE[m], size=6, opacity=0.75),
+                line=dict(color=WARNA_METODE[m], width=1.8),
+                customdata=custom,
+                hovertemplate=(
+                    f"Metode: {NAMA_METODE[m]}<br>"
+                    "Trial ke-%{customdata[0]}<br>F1 validasi: %{customdata[1]}<extra></extra>"
+                ),
+            )
+        )
+    fig.add_hline(
+        y=AMBANG_F1_BAGUS,
+        line_dash="dash",
+        line_color="#555555",
+        line_width=1.2,
+        annotation_text=f"Ambang {format_angka(AMBANG_F1_BAGUS, 2)}",
+        annotation_position="top right",
+    )
+    fig.add_hline(
+        y=AMBANG_F1_BURUK,
+        line_dash="dot",
+        line_color="#777777",
+        line_width=1.1,
+        annotation_text=f"Ambang {format_angka(AMBANG_F1_BURUK, 2)}",
+        annotation_position="bottom right",
+    )
+    fig.update_layout(
+        title=dict(
+            text="Sebaran F1-score Validasi Seluruh Trial per Metode",
+            subtitle=dict(text=f"{teks_n}, data validasi (artefak trial_*.csv)"),
+        ),
+        xaxis=dict(title="Metode optimasi hyperparameter"),
+        yaxis=dict(
+            title="F1-score macro validasi",
+            range=[BATAS_BAWAH_Y_EFISIENSI, 1.0],
+            tickformat=".4f",
+        ),
+        showlegend=False,
+        separators=",.",
+        font=dict(size=ukuran, color="#111111"),
+        paper_bgcolor="#FFFFFF",
+        plot_bgcolor="#FFFFFF",
+        margin=dict(l=10, r=10, t=90, b=10),
+        height=440,
+    )
+    return fig
+
 
 

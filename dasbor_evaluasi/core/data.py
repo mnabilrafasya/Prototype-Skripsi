@@ -10,13 +10,15 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 import pandas as pd
-import torch
 from PIL import Image, UnidentifiedImageError
-from torch.utils.data import Dataset
-from torchvision import transforms
+
+if TYPE_CHECKING:
+    import torch
+    from torchvision import transforms
 
 from core.konstanta import (
     JUMLAH_CONTOH_LAPORAN,
@@ -157,6 +159,8 @@ def buat_transform(
     ukuran: int, mean: Sequence[float], std: Sequence[float]
 ) -> transforms.Compose:
     """Praproses inferensi: Resize, ToTensor, Normalize (tanpa augmentasi)."""
+    from torchvision import transforms
+
     return transforms.Compose(
         [
             transforms.Resize((ukuran, ukuran)),
@@ -174,7 +178,7 @@ def baca_citra(jalur: Path, nama: str | None = None) -> Image.Image:
         raise DataUjiError(f"Berkas bukan gambar yang valid: {nama or jalur} ({e})") from e
 
 
-class DatasetUji(Dataset):
+class DatasetUji:
     """Dataset PyTorch berurutan untuk inferensi; mengembalikan tensor citra."""
 
     def __init__(

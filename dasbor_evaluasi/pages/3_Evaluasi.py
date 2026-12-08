@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
+import numpy as np
 import pandas as pd
 import streamlit as st
 
-from core.ekspor import confusion_matrix_png, metrik_ke_csv
 from core.formatting import format_angka, format_metrik, format_selisih
 from core.konstanta import (
     KELAS,
@@ -28,6 +30,29 @@ from ui.tampilan import (
     subjudul,
     tampilkan_tabel,
 )
+
+def _pembuat_csv_metrik(data_metrik: dict[str, MetrikModel]) -> Callable[[], str]:
+    def _buat() -> str:
+        from core.ekspor import metrik_ke_csv
+
+        return metrik_ke_csv(data_metrik)
+
+    return _buat
+
+
+def _pembuat_cm_png(matriks: np.ndarray, judul: str, teks_subjudul: str) -> Callable[[], bytes]:
+    def _buat() -> bytes:
+        from core.ekspor import confusion_matrix_png
+
+        return confusion_matrix_png(
+            matriks,
+            judul=judul,
+            subjudul=teks_subjudul,
+            ukuran_font=12,
+        )
+
+    return _buat
+
 
 tema.judul("Evaluasi dan Perbandingan")
 artefak = sumber.artefak()
@@ -81,7 +106,7 @@ for m in hasil.metode:
 tampilkan_tabel(pd.DataFrame(ringkas_rows))
 st.download_button(
     "Unduh CSV metrik",
-    metrik_ke_csv(metrik),
+    _pembuat_csv_metrik(metrik),
     file_name="metrik_evaluasi.csv",
     mime="text/csv",
     key="unduh_csv_metrik",
@@ -223,15 +248,13 @@ for tab, m in zip(tabs, hasil.metode):
                 }
             )
             tampilkan_tabel(cm_df)
-            png_bytes = confusion_matrix_png(
-                km.confusion_matrix,
-                judul=f"Confusion Matrix {NAMA_METODE[m]}",
-                subjudul=subjudul(hasil),
-                ukuran_font=12,
-            )
             st.download_button(
                 f"Unduh PNG confusion matrix ({NAMA_METODE[m]})",
-                png_bytes,
+                _pembuat_cm_png(
+                    km.confusion_matrix,
+                    f"Confusion Matrix {NAMA_METODE[m]}",
+                    subjudul(hasil),
+                ),
                 file_name=f"confusion_matrix_{m}.png",
                 mime="image/png",
                 key=f"unduh_cm_{m}",

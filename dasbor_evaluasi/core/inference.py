@@ -14,9 +14,7 @@ from torch.utils.data import DataLoader
 from torchvision import transforms
 
 from core.data import DatasetUji
-from core.konstanta import KELAS
-
-UKURAN_BATCH_DIIZINKAN: tuple[int, ...] = (8, 16, 32)
+from core.konstanta import KELAS, UKURAN_BATCH_DIIZINKAN
 
 
 @dataclass(frozen=True)

@@ -18,6 +18,7 @@ from core.artifacts import (
     BERKAS_META,
     BERKAS_MULTI_SEED,
     BERKAS_TRIAL,
+    BERKAS_TRIAL_OPSIONAL,
     BERKAS_WAJIB,
     BERKAS_WAKTU,
     BERKAS_WILCOXON,
@@ -88,7 +89,8 @@ def test_tidak_ada_berkas_selain_kontrak_di_artefak() -> None:
         for p in ARTEFAK_ASLI.rglob("*")
         if p.is_file()
     }
-    assert ada - {BERKAS_HASIL_BATCH} == set(BERKAS_WAJIB)
+    opsional = {BERKAS_HASIL_BATCH, *BERKAS_TRIAL_OPSIONAL.values()}
+    assert ada - opsional == set(BERKAS_WAJIB)
 
 
 def test_artefak_asli_valid(artefak_asli) -> None:
@@ -426,3 +428,36 @@ def test_signifikan_nilai_tidak_valid(salinan: Path) -> None:
 
     _ubah_csv(salinan, BERKAS_MCNEMAR, rusak)
     assert _ada(_galat(salinan), BERKAS_MCNEMAR, "Signifikan (alpha=0.05)")
+
+
+# ----------------------------------------- berkas seed pencarian opsional
+
+
+def test_berkas_seed_tambahan_opsional_boleh_tidak_ada(salinan: Path) -> None:
+    for nama in BERKAS_TRIAL_OPSIONAL.values():
+        jalur = salinan / nama
+        if jalur.exists():
+            jalur.unlink()
+    hasil = muat_artefak(salinan)
+    assert hasil.trial_tambahan == {}
+
+
+def test_berkas_seed_tambahan_valid_dimuat(salinan: Path) -> None:
+    for (metode, _seed), nama in BERKAS_TRIAL_OPSIONAL.items():
+        if not (salinan / nama).exists():
+            shutil.copy(salinan / BERKAS_TRIAL[metode], salinan / nama)
+    hasil = muat_artefak(salinan)
+    assert set(hasil.trial_tambahan) == set(BERKAS_TRIAL_OPSIONAL)
+
+
+def test_berkas_seed_tambahan_rusak_ditolak(salinan: Path) -> None:
+    nama = BERKAS_TRIAL_OPSIONAL[("optuna_tpe", 7)]
+    shutil.copy(salinan / BERKAS_TRIAL["optuna_tpe"], salinan / nama)
+
+    def rusak(df: pd.DataFrame) -> pd.DataFrame:
+        df.loc[0, "val_f1"] = 1.5
+        return df
+
+    _ubah_csv(salinan, nama, rusak)
+    assert _ada(_galat(salinan), nama, "val_f1")
+

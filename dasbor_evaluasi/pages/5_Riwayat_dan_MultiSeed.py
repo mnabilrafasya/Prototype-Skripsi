@@ -6,29 +6,57 @@ melatih ulang model dan tidak menghitung ulang uji statistik Wilcoxon.
 
 from __future__ import annotations
 
+from collections.abc import Callable, Sequence
+
 import pandas as pd
 import streamlit as st
 
-from core.ekspor import (
-    kurva_konvergensi_png,
-    multi_seed_f1_png,
-    sebaran_f1_trial_png,
-)
+from core.efisiensi import ringkasan_efisiensi_trial, ringkasan_seed_pencarian
 from core.formatting import (
     format_angka,
     format_angka_ringkas,
     format_metrik,
     format_selisih,
 )
-from core.konstanta import METODE, NAMA_METODE
+from core.konstanta import AMBANG_F1_BAGUS, AMBANG_F1_BURUK, METODE, NAMA_METODE
 from core.teks import NAMA_KONFIGURASI
 from ui import sumber, tema
 from ui.tampilan import (
+    grafik_distribusi_efisiensi,
     grafik_konvergensi,
     grafik_multi_seed,
     grafik_sebaran_trial,
     tampilkan_tabel,
 )
+
+def _pembuat_konvergensi_png(trial: dict[str, pd.DataFrame]) -> Callable[[], bytes]:
+    def _buat() -> bytes:
+        from core.ekspor import kurva_konvergensi_png
+
+        return kurva_konvergensi_png(trial, ukuran_font=11)
+
+    return _buat
+
+
+def _pembuat_sebaran_png(trial: dict[str, pd.DataFrame]) -> Callable[[], bytes]:
+    def _buat() -> bytes:
+        from core.ekspor import sebaran_f1_trial_png
+
+        return sebaran_f1_trial_png(trial, ukuran_font=10)
+
+    return _buat
+
+
+def _pembuat_multi_seed_png(
+    multi_seed: pd.DataFrame, seeds: Sequence[int]
+) -> Callable[[], bytes]:
+    def _buat() -> bytes:
+        from core.ekspor import multi_seed_f1_png
+
+        return multi_seed_f1_png(multi_seed, seeds, ukuran_font=11)
+
+    return _buat
+
 
 tema.judul("Riwayat Pencarian dan Multi-Seed")
 artefak = sumber.artefak()
@@ -46,7 +74,7 @@ st.plotly_chart(
 )
 st.download_button(
     "Unduh PNG kurva konvergensi",
-    kurva_konvergensi_png(artefak.trial, ukuran_font=11),
+    _pembuat_konvergensi_png(artefak.trial),
     file_name="kurva_konvergensi.png",
     mime="image/png",
     key="unduh_png_konvergensi",
@@ -60,7 +88,7 @@ st.plotly_chart(
 )
 st.download_button(
     "Unduh PNG sebaran F1-score validasi per trial",
-    sebaran_f1_trial_png(artefak.trial, ukuran_font=10),
+    _pembuat_sebaran_png(artefak.trial),
     file_name="sebaran_f1_per_trial.png",
     mime="image/png",
     key="unduh_png_sebaran_trial",
@@ -151,6 +179,61 @@ with st.expander("Tabel riwayat seluruh trial per metode", expanded=False):
         ]
     tampilkan_tabel(tampil_trial, tinggi=340)
 
+with st.expander("Efisiensi Pencarian", expanded=False):
+    st.plotly_chart(
+        grafik_distribusi_efisiensi(artefak.trial),
+        width="stretch",
+        key="plot_efisiensi_sebaran",
+    )
+
+    teks_bagus = format_angka(AMBANG_F1_BAGUS, 2)
+    teks_buruk = format_angka(AMBANG_F1_BURUK, 2)
+    df_ef = ringkasan_efisiensi_trial(artefak.trial)
+    st.markdown("#### Ringkasan Efisiensi per Metode")
+    tampilkan_tabel(
+        pd.DataFrame(
+            {
+                "Metode": [NAMA_METODE[m] for m in df_ef["metode"]],
+                "N trial": [format_angka(int(v)) for v in df_ef["n_trial"]],
+                "Median val F1": [format_metrik(float(v)) for v in df_ef["median_val_f1"]],
+                f"Trial >= {teks_bagus}": [format_angka(int(v)) for v in df_ef["jumlah_bagus"]],
+                f"% trial >= {teks_bagus}": [
+                    f"{format_angka(float(v), 1)}%" for v in df_ef["persen_bagus"]
+                ],
+                f"% trial < {teks_buruk}": [
+                    f"{format_angka(float(v), 1)}%" for v in df_ef["persen_buruk"]
+                ],
+            }
+        )
+    )
+    st.caption("Dihitung dari berkas trial_*.csv utama pada artefak.")
+
+    if artefak.trial_tambahan:
+        df_seed = ringkasan_seed_pencarian(
+            artefak.trial, meta.train_seed, artefak.trial_tambahan
+        )
+        st.markdown("#### Perbandingan Lintas Seed Pencarian (Random Search dan Optuna)")
+        tampilkan_tabel(
+            pd.DataFrame(
+                {
+                    "Metode": [NAMA_METODE[m] for m in df_seed["metode"]],
+                    "Seed pencarian": [str(int(s)) for s in df_seed["seed_pencarian"]],
+                    "N trial": [format_angka(int(v)) for v in df_seed["n_trial"]],
+                    f"Trial >= {teks_bagus}": [
+                        format_angka(int(v)) for v in df_seed["jumlah_bagus"]
+                    ],
+                    f"% trial >= {teks_bagus}": [
+                        f"{format_angka(float(v), 1)}%" for v in df_seed["persen_bagus"]
+                    ],
+                    "Median val F1": [format_metrik(float(v)) for v in df_seed["median_val_f1"]],
+                }
+            )
+        )
+        st.caption(
+            "Keterangan: deskriptif, bukan uji signifikansi. "
+            "Dihitung dari berkas trial_*.csv dan berkas seed pencarian tambahan pada artefak."
+        )
+
 # ---------------------------------------------------- FR-12 Validasi Multi-Seed
 st.subheader("Validasi Multi-Seed dan Uji Wilcoxon (dari Artefak)")
 st.write(
@@ -168,7 +251,7 @@ st.plotly_chart(
 )
 st.download_button(
     "Unduh PNG grafik F1-score macro multi-seed",
-    multi_seed_f1_png(ms, seeds, ukuran_font=11),
+    _pembuat_multi_seed_png(ms, seeds),
     file_name="multi_seed_f1_macro.png",
     mime="image/png",
     key="unduh_png_multi_seed",

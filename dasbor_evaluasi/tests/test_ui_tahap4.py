@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import ast
+import subprocess
+import sys
 from pathlib import Path
 
 import numpy as np
+import pytest
 from streamlit.testing.v1 import AppTest
 
 from core.artifacts import Artefak
@@ -49,15 +52,27 @@ def test_halaman_5_menampilkan_riwayat_dan_multiseed_dari_artefak() -> None:
     assert not at.exception
     assert at.title[0].value == "Riwayat Pencarian dan Multi-Seed"
     assert any("tidak dihitung ulang di aplikasi" in i.value for i in at.info)
-    # 6 tabel: waktu pencarian, konfigurasi terbaik, riwayat trial (expander),
-    # ringkasan multi-seed, wilcoxon, per seed (expander)
-    assert len(at.dataframe) == 6
-    assert len(at.expander) == 2
+    # 3 expander tertutup bawaan: riwayat trial, Efisiensi Pencarian, per seed
+    assert len(at.expander) == 3
     assert all(not e.proto.expanded for e in at.expander)
+    assert "Efisiensi Pencarian" in [e.proto.label for e in at.expander]
     df_waktu = next(
         d.value for d in at.dataframe if "Rata-rata kolom training_time_sec (detik)" in d.value.columns
     )
     assert "Waktu rata-rata per trial — total/jumlah trial (detik)" in df_waktu.columns
+    df_ef = next(
+        d.value for d in at.dataframe if "Median val F1" in d.value.columns and "Seed pencarian" not in d.value.columns
+    )
+    assert len(df_ef) == 3
+    assert "Trial >= 0,95" in df_ef.columns
+    assert "% trial >= 0,95" in df_ef.columns
+    assert "% trial < 0,85" in df_ef.columns
+    # Berkas seed7 dan seed99 ada di artefak/: tabel lintas seed dan keterangan deskriptif harus tampil
+    df_seed = next(
+        d.value for d in at.dataframe if "Seed pencarian" in d.value.columns
+    )
+    assert len(df_seed) == 6
+    assert any("deskriptif, bukan uji signifikansi" in c.value for c in at.caption)
     df_ms = next(
         d.value for d in at.dataframe if "Simpangan baku F1-score macro (ddof = 1)" in d.value.columns
     )
@@ -95,3 +110,45 @@ def test_halaman_4_tombol_8_contoh_dan_daftar_salah_klasifikasi(artefak: Artefak
     harapan_indeks = [format_angka(int(i)) for i in indeks_contoh_laporan()]
     assert df_8["Indeks manifest"].tolist() == harapan_indeks
     assert df_8["Indeks manifest"].tolist() != sorted(harapan_indeks)
+
+    # Ganti pilihan dropdown contoh laporan harus berjalan lancar tanpa error
+    at.selectbox(key="pilih_contoh_8").select_index(1).run()
+    assert not at.exception
+
+
+def test_halaman_4_cache_gradcam_dan_tanpa_matplotlib(monkeypatch: pytest.MonkeyPatch) -> None:
+    import core.gradcam as mod_gradcam
+
+    sumber.hitung_gradcam_tiga_model.clear()
+    panggilan: list[str] = []
+    asli = mod_gradcam.hitung_gradcam_citra
+
+    def spion(gradcam, metode, img_tensor, alpha=mod_gradcam.ALPHA_OVERLAY):
+        panggilan.append(metode)
+        return asli(gradcam, metode, img_tensor, alpha=alpha)
+
+    monkeypatch.setattr(mod_gradcam, "hitung_gradcam_citra", spion)
+    pertama = sumber.hitung_gradcam_tiga_model(137)
+    kedua = sumber.hitung_gradcam_tiga_model(137)
+    assert len(panggilan) == 3
+    assert set(pertama) == set(METODE) and set(kedua) == set(METODE)
+
+    skrip = """
+import sys
+from streamlit.testing.v1 import AppTest
+at = AppTest.from_file("pages/4_Analisis_Kesalahan.py", default_timeout=120).run()
+assert not at.exception
+at.button(key="tombol_muat_8_contoh").click().run()
+assert not at.exception
+at.selectbox(key="pilih_contoh_8").select_index(1).run()
+assert not at.exception
+assert "matplotlib" not in sys.modules, "matplotlib tidak boleh dimuat sebelum unduh PNG diklik"
+"""
+    hasil = subprocess.run(
+        [sys.executable, "-c", skrip],
+        cwd=str(AKAR),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert hasil.returncode == 0, f"{hasil.stdout}\n{hasil.stderr}"

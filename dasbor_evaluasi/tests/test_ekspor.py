@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import io
+import subprocess
+import sys
 
 import numpy as np
 import pandas as pd
@@ -76,4 +78,27 @@ def test_ekspor_png_gradcam_dan_riwayat(artefak: Artefak) -> None:
         assert data_png.startswith(b"\x89PNG\r\n\x1a\n")
         img = Image.open(io.BytesIO(data_png))
         assert img.format == "PNG"
+
+
+def test_ekspor_csv_tidak_memuat_matplotlib_cv2_atau_torch() -> None:
+    skrip = """
+import sys
+from core.ekspor import metrik_ke_csv
+from core.konstanta import METODE
+from core.metrics import hitung_metrik
+
+metrik = {m: hitung_metrik([0, 1, 2, 3], [0, 1, 2, 3]) for m in METODE}
+csv_teks = metrik_ke_csv(metrik)
+assert "grid_search" not in csv_teks or "Grid Search" in csv_teks
+terlarang = {"matplotlib", "cv2", "torch"} & set(sys.modules)
+assert not terlarang, f"modul berat termuat: {sorted(terlarang)}"
+"""
+    hasil = subprocess.run(
+        [sys.executable, "-c", skrip],
+        cwd=str(Path_atau_akar := __import__("pathlib").Path(__file__).resolve().parents[1]),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert hasil.returncode == 0, f"{hasil.stdout}\n{hasil.stderr}"
 
