@@ -59,6 +59,8 @@ def test_halaman_ringkasan_memuat_seluruh_unsur_fr15() -> None:
     semua_teks = "\n".join(e.value for e in [*at.markdown, *at.caption])
     assert JUDUL_SKRIPSI in semua_teks
     assert SITASI_DATASET in semua_teks
+    assert len(TUJUAN_PENELITIAN) == 7
+    assert len(BATASAN_PENELITIAN) == 7
     for t in TUJUAN_PENELITIAN:
         assert t in semua_teks
     for b in BATASAN_PENELITIAN:
@@ -67,6 +69,8 @@ def test_halaman_ringkasan_memuat_seluruh_unsur_fr15() -> None:
     assert len(at.dataframe) == 2
     assert len(at.expander) == 2
     assert all(not e.proto.expanded for e in at.expander)
+    assert "7 butir — BAB I 1.4" in at.expander[0].proto.label
+    assert "7 butir — BAB I 1.6" in at.expander[1].proto.label
 
 
 def test_halaman_prediksi_batch_tanpa_dan_dengan_hasil(artefak: Artefak) -> None:

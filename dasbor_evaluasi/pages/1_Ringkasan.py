@@ -100,10 +100,10 @@ konfigurasi = pd.DataFrame(
 tampilkan_tabel(konfigurasi)
 st.caption("Sumber: meta.json. Nilai numerik ditampilkan dengan paling banyak 6 desimal.")
 
-with st.expander("Tujuan Penelitian (6 butir — BAB I 1.3)", expanded=False):
+with st.expander("Tujuan Penelitian (7 butir — BAB I 1.4)", expanded=False):
     st.markdown("\n".join(f"{i}. {t}" for i, t in enumerate(TUJUAN_PENELITIAN, start=1)))
 
-with st.expander("Batasan Penelitian (6 butir — BAB I 1.5)", expanded=False):
+with st.expander("Batasan Penelitian (7 butir — BAB I 1.6)", expanded=False):
     st.markdown("\n".join(f"{i}. {t}" for i, t in enumerate(BATASAN_PENELITIAN, start=1)))
 
 st.subheader("Pernyataan")
